@@ -63,7 +63,88 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #08070f; c
 
 body:not(.mode-theremin) .only-theremin,
 body:not(.mode-piano) .only-piano,
-body.mode-drums .melodic { display: none; }
+body:not(.mode-chords) .only-chords,
+body.mode-drums .scalectl,
+body.mode-chords .scalectl,
+body.mode-drums .soundctl { display: none; }
+
+/* ---------- Panel de canciones ---------- */
+#songPanel {
+  position: fixed;
+  right: 10px;
+  top: var(--top, 80px);
+  bottom: 64px;
+  width: 330px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  background: var(--ui);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  backdrop-filter: blur(12px);
+  z-index: 9;
+}
+#songPanel .row, #editor .row { display: flex; align-items: center; gap: 8px; }
+#editor .row.end { justify-content: flex-end; margin-top: 10px; }
+#songSel { flex: 1; min-width: 0; padding: 7px 8px; font-size: 14px; color: var(--fg); background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 9px; }
+#songSel option { background: #1a1a2a; }
+#songPanel button, #editor button {
+  padding: 6px 10px;
+  font-size: 13px;
+  color: var(--fg);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 9px;
+  cursor: pointer;
+}
+#songPanel button.go, #editor button.go { background: linear-gradient(135deg, var(--accent2), var(--accent)); border-color: transparent; font-weight: 600; padding: 7px 14px; }
+.segmented { display: flex; width: 100%; }
+.segmented button { flex: 1; border-radius: 0 !important; }
+.segmented button:first-child { border-radius: 9px 0 0 9px !important; }
+.segmented button:last-child { border-radius: 0 9px 9px 0 !important; }
+.segmented button.active { background: rgba(255, 92, 168, 0.35) !important; border-color: var(--accent) !important; }
+.transpose { margin-left: auto; display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--muted); }
+.transpose b { min-width: 22px; text-align: center; color: var(--fg); }
+.transpose button { padding: 2px 9px !important; }
+#songNote { font-size: 12px; margin: -4px 0 0; }
+.muted { color: var(--muted); }
+
+#legend { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.chip {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 4px;
+  background: hsla(var(--h), 70%, 45%, 0.18);
+  border: 2px solid hsla(var(--h), 80%, 60%, 0.35);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: transform 0.1s;
+}
+.chip span { font-size: 18px; font-weight: 800; line-height: 1.2; }
+.chip b { font-size: 16px; }
+.chip small { position: absolute; top: 3px; right: 6px; font-size: 10px; color: var(--muted); }
+.chip.on { background: hsla(var(--h), 80%, 50%, 0.6); border-color: hsl(var(--h), 90%, 65%); transform: scale(1.05); box-shadow: 0 0 14px hsla(var(--h), 90%, 60%, 0.6); }
+
+#sheet { flex: 1; overflow-y: auto; padding: 4px 2px; scroll-behavior: smooth; }
+#sheet p { font-size: 13px; line-height: 1.5; }
+#sheet .line { display: flex; flex-wrap: wrap; gap: 2px 4px; margin-bottom: 12px; }
+#sheet .seg { display: flex; flex-direction: column; padding: 2px 4px; border-radius: 6px; transition: background 0.15s; }
+#sheet .seg b { font-size: 13px; color: hsl(var(--h), 90%, 70%); }
+#sheet .seg i { font-style: normal; font-size: 15px; }
+#sheet .seg.done { opacity: 0.4; }
+#sheet .seg.now { background: rgba(255, 92, 168, 0.3); outline: 2px solid var(--accent); }
+#score { font-size: 13px; min-height: 18px; }
+
+#editor { margin: auto; width: min(640px, 92vw); padding: 20px; color: var(--fg); background: #17152a; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 16px; }
+#editor::backdrop { background: rgba(0, 0, 0, 0.6); }
+#editor h3 { margin-bottom: 8px; }
+#editor p { font-size: 13px; line-height: 1.5; margin-bottom: 10px; }
+#editor code { padding: 1px 4px; background: rgba(255, 255, 255, 0.1); border-radius: 4px; }
+#editorText { width: 100%; padding: 10px; font: 14px/1.5 ui-monospace, Menlo, monospace; color: var(--fg); background: rgba(0, 0, 0, 0.3); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 10px; resize: vertical; }
+@media (max-width: 900px) { #songPanel { width: auto; left: 10px; top: auto; height: 42vh; } }
 
 /* ---------- Pista y avisos ---------- */
 #hint {

@@ -107,6 +107,15 @@ export const RHYTHMS = {
     hhc: [0, 2, 4, 6, 8, 10, 12, 14],
     bass: [[0, 0], [2, 0], [4, 0], [6, 0], [8, 0], [10, 0], [12, 0], [14, 0]],
   },
+  vals: {
+    label: "Vals (3/4)",
+    tempo: 110,
+    meter: 3,
+    kick: [0],
+    hhc: [4, 8],
+    shaker: [4, 8],
+    bass: [[0, 0], [8, 7]],
+  },
   clic: { label: "Metrónomo", tempo: 90, click: true },
 };
 
@@ -166,6 +175,94 @@ export class AudioEngine {
     this.stepCount = 0;
     this.timer = null;
     this.onStep = null;
+    this.onSchedule = null; // (paso absoluto, paso en el compás, compás, tiempo, duración de semicorchea)
+    this.transport = false; // el reloj corre aunque no haya ritmo (rasgueo automático, canciones)
+    this.stepsPerBar = 16;
+    this.bassRoot = null; // función opcional: raíz del bajo según el acorde que tocas
+
+    // guitarra (Karplus-Strong): cuerpo de la guitarra y cuerdas que suenan
+    this.guitarBus = ctx.createGain();
+    this.guitarBus.gain.value = 1;
+    const body = ctx.createBiquadFilter();
+    body.type = "peaking";
+    body.frequency.value = 110;
+    body.gain.value = 5;
+    const tone = ctx.createBiquadFilter();
+    tone.type = "lowpass";
+    tone.frequency.value = 5200;
+    this.guitarBus.connect(body).connect(tone).connect(this.master);
+    const gv = ctx.createGain();
+    gv.gain.value = 0.18;
+    tone.connect(gv).connect(this.reverbIn);
+    this.ksCache = new Map();
+    this.strings = [];
+  }
+
+  // ------------------------------------------------------------ Guitarra
+  #ks(midi) {
+    if (this.ksCache.has(midi)) return this.ksCache.get(midi);
+    const sr = this.ctx.sampleRate;
+    const f = mtof(midi);
+    const N = Math.max(2, Math.floor(sr / f - 0.5));
+    const len = Math.floor(sr * 3.2);
+    const buf = this.ctx.createBuffer(1, len, sr);
+    const y = buf.getChannelData(0);
+    // excitación: ruido suavizado (púa) sin componente continua
+    let lp = 0;
+    let mean = 0;
+    for (let i = 0; i < N; i++) {
+      lp = lp * 0.45 + (Math.random() * 2 - 1) * 0.55;
+      y[i] = lp;
+      mean += lp / N;
+    }
+    for (let i = 0; i < N; i++) y[i] -= mean;
+    const rho = midi < 52 ? 0.9975 : 0.996;
+    for (let i = N; i < len; i++) y[i] = rho * 0.5 * (y[i - N] + y[i - N - 1]);
+    for (let i = len - 2000; i < len; i++) y[i] *= (len - i) / 2000;
+    const out = { buf, rate: (f * (N + 0.5)) / sr };
+    this.ksCache.set(midi, out);
+    return out;
+  }
+
+  /** Prepara los sonidos de guitarra de antemano para que no haya tirones al tocar. */
+  warmGuitar(midis) {
+    for (const m of midis) this.#ks(m);
+  }
+
+  pluck(string, midi, vel, t = this.now) {
+    const { buf, rate } = this.#ks(midi);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = rate;
+    const g = this.ctx.createGain();
+    g.gain.value = vel * 0.55;
+    src.connect(g).connect(this.guitarBus);
+    src.start(t);
+    // la cuerda que se vuelve a tocar apaga su sonido anterior
+    const prev = this.strings[string];
+    if (prev) {
+      prev.g.gain.setTargetAtTime(0, t, 0.012);
+      prev.src.stop(t + 0.1);
+    }
+    this.strings[string] = { src, g };
+  }
+
+  /** Apaga las cuerdas (mano en puño). */
+  mute(t = this.now) {
+    for (const s of this.strings) {
+      if (!s) continue;
+      s.g.gain.setTargetAtTime(0, t, 0.03);
+      s.src.stop(t + 0.3);
+    }
+    this.strings = [];
+  }
+
+  /** Rasgueo de guitarra: dir 1 = hacia abajo (de graves a agudos), -1 = hacia arriba. */
+  strum(notes, dir = 1, vel = 0.8, t = this.now) {
+    const idx = notes.map((_, i) => i);
+    const order = dir > 0 ? idx : idx.slice(-4).reverse(); // hacia arriba se tocan las agudas
+    const gap = 0.022 - vel * 0.01;
+    order.forEach((i, k) => this.pluck(i, notes[i], vel * (dir > 0 ? 1 : 0.7) * (0.85 + Math.random() * 0.15), t + k * gap));
   }
 
   get now() {
@@ -442,15 +539,28 @@ export class AudioEngine {
 
   setRhythm(key) {
     this.rhythm = RHYTHMS[key] ?? RHYTHMS.none;
-    if (key === "none") {
+    this.#updateTimer();
+  }
+
+  setTransport(on) {
+    this.transport = on;
+    this.#updateTimer();
+  }
+
+  /** Vuelve a empezar el compás desde el primer tiempo (al iniciar una canción). */
+  restart() {
+    this.step = 0;
+    this.nextTime = this.now + 0.12;
+  }
+
+  #updateTimer() {
+    const run = this.transport || this.rhythm !== RHYTHMS.none;
+    if (run && !this.timer) {
+      this.restart();
+      this.timer = setInterval(() => this.#schedule(), 25);
+    } else if (!run && this.timer) {
       clearInterval(this.timer);
       this.timer = null;
-      return;
-    }
-    if (!this.timer) {
-      this.step = 0;
-      this.nextTime = this.now + 0.08;
-      this.timer = setInterval(() => this.#schedule(), 25);
     }
   }
 
@@ -459,25 +569,28 @@ export class AudioEngine {
     while (this.nextTime < this.now + 0.12) {
       this.#playStep(this.step, this.nextTime, spb);
       this.nextTime += spb;
-      this.step = (this.step + 1) % 64;
+      this.step++;
     }
   }
 
   #playStep(i, t, spb) {
     const r = this.rhythm;
-    const s = i % 16;
-    const bar = Math.floor(i / 16);
+    const s = i % this.stepsPerBar;
+    const bar = Math.floor(i / this.stepsPerBar);
     this.stepCount++;
-    if (r.click) {
+    if (r === RHYTHMS.none) {
+      // sin batería
+    } else if (r.click) {
       if (s % 4 === 0) this.drum("click", s === 0 ? 1 : 0.5, t);
     } else {
       for (const k of ["kick", "snare", "tomL", "hhc", "clap"]) if (r[k]?.includes(s)) this.drum(k, k === "hhc" ? (s % 4 === 0 ? 0.55 : 0.35) : 0.85, t);
       if (r.shaker?.includes(s)) this.drum("shaker", s % 4 === 2 ? 0.8 : 0.35, t);
       // progresión de cuatro compases: I–V–vi–IV (mayor) o i–VI–III–VII (menor)
       const prog = this.minor ? [0, 8, 3, 10] : [0, 7, 9, 5];
-      const root = 36 + this.keyPc + prog[bar % 4];
-      for (const [st, iv] of r.bass ?? []) if (st === s) this.bass(root + iv, t, spb * 1.7);
+      const root = this.bassRoot ? this.bassRoot() : 36 + this.keyPc + prog[bar % 4];
+      if (root != null) for (const [st, iv] of r.bass ?? []) if (st === s) this.bass(root + iv, t, spb * 1.7);
     }
+    this.onSchedule?.(i, s, bar, t, spb);
     if (this.onStep) {
       const delay = Math.max(0, (t - this.now) * 1000);
       setTimeout(() => this.onStep(s, bar), delay);

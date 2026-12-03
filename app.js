@@ -3,6 +3,7 @@ import { HandLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@m
 import { HandTracker, makeScreenMap, TIPS, BASES } from "./hands.js";
 import { AudioEngine, INSTRUMENTS, DRUMS, RHYTHMS } from "./audio.js";
 import { NOTE_NAMES, SCALES, noteName, degreeToMidi, triad, isMinor, hueOf } from "./music.js";
+import { createChordMode } from "./chordmode.js";
 
 const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
 const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
@@ -19,10 +20,10 @@ const video = $("#video");
 const saved = JSON.parse(localStorage.getItem("musica.settings") || "{}");
 const S = Object.assign(
   {
-    mode: "theremin",
+    mode: "chords",
     key: 0,
     scale: "pentatonica",
-    sound: { theremin: "theremin", piano: "epiano" },
+    sound: { theremin: "theremin", piano: "epiano", chords: "guitar" },
     snap: true,
     chords: false,
     rhythm: "none",
@@ -52,6 +53,7 @@ function resize() {
   canvas.height = Math.round(H * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   TOP = $("#bar").getBoundingClientRect().bottom + 6;
+  document.documentElement.style.setProperty("--top", `${TOP + 4}px`);
   layoutPads();
 }
 
@@ -551,25 +553,43 @@ const HINTS = {
   drums: "Golpea como con una baqueta: baja la mano rápido y frénala sobre el tambor · también con clic o con las teclas Q W E R / A S D F",
 };
 
+let currentMode = null;
 function setMode(mode) {
   stopVoices();
   releaseAllFingers();
   sticks.clear();
+  if (currentMode === "chords" && mode !== "chords") chordMode.exit();
+  currentMode = mode;
   S.mode = mode;
   save();
   document.body.className = `mode-${mode}`;
   document.querySelectorAll("#modes button").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
-  $("#hint").textContent = HINTS[mode];
+  if (mode === "chords") chordMode.enter();
+  else if (audio) audio.stepsPerBar = rhythmMeter() * 4;
+  updateHint();
   fillSounds();
   layoutPads();
 }
 
+function updateHint() {
+  $("#hint").textContent = S.mode === "chords" ? chordMode.hint() : HINTS[S.mode];
+}
+
 function fillSounds() {
   const sel = $("#sound");
-  sel.innerHTML = Object.entries(INSTRUMENTS)
-    .map(([k, v]) => `<option value="${k}">${v.label}</option>`)
-    .join("");
-  sel.value = S.sound[S.mode] ?? "epiano";
+  const list = Object.entries(INSTRUMENTS).filter(([k]) => S.mode !== "chords" || k !== "theremin");
+  if (S.mode === "chords") list.unshift(["guitar", { label: "Guitarra acústica" }]);
+  sel.innerHTML = list.map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
+  sel.value = S.sound[S.mode] ?? (S.mode === "chords" ? "guitar" : "epiano");
+}
+
+const rhythmMeter = () => RHYTHMS[S.rhythm]?.meter ?? 4;
+
+function syncTempo() {
+  $("#tempo").value = S.tempo;
+  $("#tempoVal").textContent = S.tempo;
+  save();
+  audio?.setTempo(S.tempo);
 }
 
 function applyAudio() {
@@ -622,6 +642,7 @@ function setupControls() {
     audio?.setTempo(S.tempo);
   });
   document.querySelectorAll("#modes button").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
+  $("#strumMode").addEventListener("change", () => setTimeout(updateHint));
   $("#recBtn").addEventListener("click", toggleRec);
 }
 
@@ -637,6 +658,8 @@ function setRhythm(key) {
   $("#rhythm").value = key;
   save();
   applyAudio();
+  if (S.mode === "chords") chordMode.syncMeter();
+  else if (audio) audio.stepsPerBar = rhythmMeter() * 4;
 }
 
 function onStep(s) {
@@ -717,10 +740,12 @@ const pointerUp = () => {
 canvas.addEventListener("pointerup", pointerUp);
 canvas.addEventListener("pointercancel", pointerUp);
 
+const MODES = ["chords", "theremin", "piano", "drums"];
 window.addEventListener("keydown", (e) => {
-  if (e.target.tagName === "SELECT" || e.target.tagName === "INPUT" || e.repeat || !audio) return;
+  if (["SELECT", "INPUT", "TEXTAREA"].includes(e.target.tagName) || e.repeat || !audio) return;
+  if (S.mode === "chords" && chordMode.onKey(e, true)) return;
   const k = e.key.toLowerCase();
-  if (["1", "2", "3"].includes(k)) return setMode(["theremin", "piano", "drums"][Number(k) - 1]);
+  if (S.mode !== "chords" && ["1", "2", "3", "4"].includes(k)) return setMode(MODES[Number(k) - 1]);
   if (k === " ") {
     e.preventDefault();
     return setRhythm(S.rhythm === "none" ? lastRhythm : "none");
@@ -738,6 +763,7 @@ window.addEventListener("keydown", (e) => {
   if (k === "r") toggleRec();
 });
 window.addEventListener("keyup", (e) => {
+  if (S.mode === "chords") chordMode.onKey(e, false);
   const n = keyNotes.get(e.key.toLowerCase());
   if (n) {
     n.handles.forEach((h) => h.off());
@@ -766,7 +792,8 @@ function loop(now) {
   const hands = tracker.hands;
 
   if (audio) {
-    if (S.mode === "theremin") updateTheremin(mouseHand ? [...hands, mouseHand] : hands);
+    if (S.mode === "chords") chordMode.update(hands, !!res, t, dt);
+    else if (S.mode === "theremin") updateTheremin(mouseHand ? [...hands, mouseHand] : hands);
     else if (S.mode === "piano") updatePiano(hands, !!res);
     else updateDrums(hands, !!res);
   }
@@ -777,6 +804,7 @@ function loop(now) {
   drawHands(hands);
   if (S.mode === "piano") drawPiano(hands);
   if (S.mode === "drums") drawDrums(dt);
+  if (S.mode === "chords") chordMode.draw(ctx, dt, t);
   drawParticles(dt);
 
   if (rec) {
@@ -810,8 +838,10 @@ async function start() {
   btn.textContent = "Iniciando…";
   audio = new AudioEngine();
   audio.onStep = onStep;
+  audio.onSchedule = (...a) => chordMode.onSchedule(...a);
   await audio.ctx.resume();
   applyAudio();
+  chordMode.onAudioReady();
   try {
     video.srcObject = await navigator.mediaDevices.getUserMedia({
       video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
@@ -844,10 +874,27 @@ window.__music = {
     return pads;
   },
   tracker,
+  get chordMode() {
+    return chordMode;
+  },
 };
+const chordMode = createChordMode({
+  S,
+  save,
+  audio: () => audio,
+  dims: () => ({ W, H, TOP }),
+  burst,
+  log: logEvent,
+  toast,
+  setRhythm,
+  syncTempo,
+  rhythmMeter,
+});
+
 window.addEventListener("resize", resize);
 $("#startBtn").addEventListener("click", start);
 setupControls();
+chordMode.setup();
 resize();
 setMode(S.mode);
 requestAnimationFrame(loop);
