@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Manos musicales</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="mode-theremin">
+  <video id="video" autoplay playsinline muted></video>
+  <canvas id="stage"></canvas>
+
+  <header id="bar">
+    <div class="brand">🎶 <b>Manos musicales</b></div>
+    <nav id="modes">
+      <button data-mode="theremin" title="Tecla 1">🎻 Theremín</button>
+      <button data-mode="piano" title="Tecla 2">🎹 Piano de dedos</button>
+      <button data-mode="drums" title="Tecla 3">🥁 Batería</button>
+    </nav>
+    <div class="controls">
+      <label class="ctl melodic">Tono <select id="key"></select></label>
+      <label class="ctl melodic">Escala <select id="scale"></select></label>
+      <label class="ctl melodic">Sonido <select id="sound"></select></label>
+      <label class="ctl only-theremin" title="Las notas saltan a la escala; desactívalo para deslizar libremente"><input type="checkbox" id="snap" checked /> Afinar</label>
+      <label class="ctl only-piano" title="Cada dedo toca un acorde"><input type="checkbox" id="chords" /> Acordes</label>
+      <label class="ctl">Ritmo <select id="rhythm"></select></label>
+      <label class="ctl" title="Tempo (pulsos por minuto)">♩ <input type="range" id="tempo" min="60" max="160" value="96" /><span id="tempoVal">96</span></label>
+      <div id="beat" title="Pulso del ritmo"><i></i><i></i><i></i><i></i></div>
+      <button id="recBtn" title="Graba video con sonido (tecla R)">⏺ Grabar</button>
+    </div>
+  </header>
+
+  <div id="hint"></div>
+  <div id="toast"></div>
+
+  <div id="start">
+    <div class="card">
+      <h1>🎶 Manos musicales</h1>
+      <p>Toca música moviendo las manos frente a la cámara.</p>
+      <ul>
+        <li><b>🎻 Theremín:</b> mueve la mano a los lados para cambiar la nota y súbela para tocar más fuerte.</li>
+        <li><b>🎹 Piano de dedos:</b> cada dedo es una tecla; dóblalo para tocarla.</li>
+        <li><b>🥁 Batería:</b> golpea los tambores de la pantalla con un movimiento hacia abajo.</li>
+      </ul>
+      <p class="muted">Ponte audífonos o sube el volumen. Todo se procesa en tu navegador.</p>
+      <button id="startBtn">Activar cámara y sonido</button>
+      <p id="error"></p>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
