@@ -217,7 +217,9 @@ export class AudioEngine {
     }
     for (let i = 0; i < N; i++) y[i] -= mean;
     const rho = midi < 52 ? 0.9975 : 0.996;
-    for (let i = N; i < len; i++) y[i] = rho * 0.5 * (y[i - N] + y[i - N - 1]);
+    // filtro promedio de Karplus-Strong (la primera muestra no tiene vecina anterior)
+    y[N] = rho * y[0];
+    for (let i = N + 1; i < len; i++) y[i] = rho * 0.5 * (y[i - N] + y[i - N - 1]);
     for (let i = len - 2000; i < len; i++) y[i] *= (len - i) / 2000;
     const out = { buf, rate: (f * (N + 0.5)) / sr };
     this.ksCache.set(midi, out);

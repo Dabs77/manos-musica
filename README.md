@@ -96,3 +96,5 @@ Cada evento queda en `window.__musicLog`.
 - El rasgueo con la otra mano debe alternar abajo y arriba.
 - *Estrellita* debe completarse en Práctica (21 cambios de acorde).
 - *Cumpleaños feliz* Al ritmo, siguiendo la letra, debe sacar 100%.
+
+`test/audio_check.js` mide el nivel real de salida en el analizador después de rasguear con cada sonido (guitarra, piano, cuerdas y órgano), incluido el rasgueo automático. También verifica que los sonidos de guitarra no tengan muestras inválidas (`NaN`).
